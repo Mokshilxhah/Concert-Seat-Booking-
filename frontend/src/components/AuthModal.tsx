@@ -16,6 +16,11 @@ interface AuthModalProps {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 
+const DEMO_USERS = [
+  { email: "user.a@ticketpulse.dev", name: "User A" },
+  { email: "user.b@ticketpulse.dev", name: "User B" },
+];
+
 export function AuthModal({
   open,
   concertSlug,
@@ -26,9 +31,16 @@ export function AuthModal({
   const router = useRouter();
   const { showToast } = useToast();
   const [loading, setLoading] = useState(false);
+  const [demoIdx, setDemoIdx] = useState(0);
+  const [demoAllowed, setDemoAllowed] = useState(false);
 
   useEffect(() => {
     if (!open) return;
+    fetch(`${API_URL}/api/auth/providers`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ demoAllowed?: boolean }>) : {}))
+      .then((p: { demoAllowed?: boolean }) => setDemoAllowed(Boolean(p.demoAllowed)))
+      .catch(() => setDemoAllowed(false));
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
@@ -53,20 +65,18 @@ export function AuthModal({
       }
 
       if (providers.demoAllowed) {
+        const picked = DEMO_USERS[demoIdx] || DEMO_USERS[0];
         const demoRes = await fetch(`${API_URL}/api/auth/google/demo`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            email: "guest.google@ticketpulse.dev",
-            name: "Google User",
-          }),
+          body: JSON.stringify(picked),
         });
         const data = await demoRes.json().catch(() => ({}));
         if (!demoRes.ok || !data.user || !data.token) {
           showToast(data.error || "Sign in failed", "error");
           return;
         }
-        showToast("Signed in with Google", "success");
+        showToast(`Signed in as ${picked.name}`, "success");
         onAuthenticated(data.user, data.token);
         if (concertSlug) {
           router.push(`/concerts/${concertSlug}`);
@@ -115,7 +125,7 @@ export function AuthModal({
           </button>
         </div>
 
-        <div className="p-6">
+        <div className="p-6 space-y-3">
           <button
             type="button"
             disabled={loading}
@@ -148,6 +158,26 @@ export function AuthModal({
               {loading ? "Connecting to Google..." : "Continue with Google"}
             </span>
           </button>
+
+          {demoAllowed && (
+            <div className="flex items-center justify-center gap-2 text-[11px] text-gray-500">
+              <span>Dev test account:</span>
+              {DEMO_USERS.map((u, idx) => (
+                <button
+                  key={u.email}
+                  type="button"
+                  onClick={() => setDemoIdx(idx)}
+                  className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
+                    demoIdx === idx
+                      ? "bg-[#111827] text-white"
+                      : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                  }`}
+                >
+                  {u.name}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

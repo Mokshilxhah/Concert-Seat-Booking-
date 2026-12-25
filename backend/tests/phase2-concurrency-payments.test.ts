@@ -332,4 +332,92 @@ test("End-to-end Razorpay 2-phase confirm, idempotent double-click replay, and w
     .send(rawWebhook);
   assert.equal(wh2.status, 200);
   assert.equal(wh2.body.deduplicated, true);
+
+  // Invalid webhook signature rejected
+  const badWh = await request(app)
+    .post("/api/payments/razorpay/webhook")
+    .set("Content-Type", "application/json")
+    .set("x-razorpay-signature", "deadbeef")
+    .send(rawWebhook);
+  assert.equal(badWh.status, 401);
+
+  // GET /api/bookings returns confirmed ticket with seats
+  const bookingsRes = await request(app)
+    .get("/api/bookings")
+    .set("Authorization", `Bearer ${user.jwt}`);
+  assert.equal(bookingsRes.status, 200);
+  assert.equal(bookingsRes.body.bookings.length, 1);
+  assert.equal(bookingsRes.body.bookings[0].status, "CONFIRMED");
+  assert.equal(bookingsRes.body.bookings[0].seats.length, 2);
+});
+
+test("Failure recovery: failAuthorize, failCapture rollback, and stale JWT 401 check", async () => {
+  const secRes = await request(app).get(`/api/shows/${SHOW_ID}/sections/SLV-2`);
+  const seatAuthFail = secRes.body.seats[0].id as number;
+  const seatCaptureFail = secRes.body.seats[1].id as number;
+  const user = await createAdmittedUser("recovery@example.com", "Recovery User");
+
+  // 1. failAuthorize preserves unexpired hold -> user can release it explicitly
+  const hold1 = await request(app)
+    .post("/api/holds")
+    .set("Authorization", `Bearer ${user.jwt}`)
+    .set("x-admission-token", user.admissionToken)
+    .send({ showId: SHOW_ID, seatIds: [seatAuthFail] });
+  const ord1 = await request(app)
+    .post("/api/payments/razorpay/order")
+    .set("Authorization", `Bearer ${user.jwt}`)
+    .send({ holdId: hold1.body.hold.holdId });
+  const failAuthRes = await request(app)
+    .post("/api/payments/razorpay/authorize-and-confirm")
+    .set("Authorization", `Bearer ${user.jwt}`)
+    .send({
+      razorpayOrderId: ord1.body.order.orderId,
+      method: "card",
+      simulate: { failAuthorize: true },
+    });
+  assert.equal(failAuthRes.status, 402);
+
+  const relRes = await request(app)
+    .delete(`/api/holds/${hold1.body.hold.holdId}`)
+    .set("Authorization", `Bearer ${user.jwt}`);
+  assert.equal(relRes.status, 200);
+
+  // 2. failCapture triggers compensating rollback (voids payment, frees seat)
+  const hold2 = await request(app)
+    .post("/api/holds")
+    .set("Authorization", `Bearer ${user.jwt}`)
+    .set("x-admission-token", user.admissionToken)
+    .send({ showId: SHOW_ID, seatIds: [seatCaptureFail] });
+  const ord2 = await request(app)
+    .post("/api/payments/razorpay/order")
+    .set("Authorization", `Bearer ${user.jwt}`)
+    .send({ holdId: hold2.body.hold.holdId });
+  const failCapRes = await request(app)
+    .post("/api/payments/razorpay/authorize-and-confirm")
+    .set("Authorization", `Bearer ${user.jwt}`)
+    .send({
+      razorpayOrderId: ord2.body.order.orderId,
+      method: "upi",
+      simulate: { failCapture: true },
+    });
+  assert.equal(failCapRes.status, 502);
+  assert.equal(failCapRes.body.paymentStatus, "VOIDED");
+
+  const seatCheck = await query<{ status: string }>(
+    "SELECT status FROM seats WHERE id = $1",
+    [seatCaptureFail]
+  );
+  assert.equal(seatCheck.rows[0].status, "AVAILABLE");
+
+  // 3. Stale JWT for missing user returns 401 cleanly instead of FK 500
+  const { issueJwt } = await import("../src/services/authService.js");
+  const ghostJwt = issueJwt({
+    id: crypto.randomUUID(),
+    email: "ghost@example.com",
+    name: "Ghost",
+  });
+  const ghostRes = await request(app)
+    .get("/api/bookings")
+    .set("Authorization", `Bearer ${ghostJwt}`);
+  assert.equal(ghostRes.status, 401);
 });

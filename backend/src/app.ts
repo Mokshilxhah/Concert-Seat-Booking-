@@ -9,6 +9,7 @@ import { queueRouter } from "./routes/queue.js";
 import { showsRouter } from "./routes/shows.js";
 import { holdsRouter } from "./routes/holds.js";
 import { paymentsRouter } from "./routes/payments.js";
+import { bookingsRouter } from "./routes/bookings.js";
 
 export function createApp() {
   const app = express();
@@ -46,6 +47,7 @@ export function createApp() {
   app.use("/api/shows", showsRouter);
   app.use("/api/holds", holdsRouter);
   app.use("/api/payments", paymentsRouter);
+  app.use("/api/bookings", bookingsRouter);
 
   // Global error handler
   app.use(

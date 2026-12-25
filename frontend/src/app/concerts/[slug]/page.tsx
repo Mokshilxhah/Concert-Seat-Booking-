@@ -18,6 +18,7 @@ import {
   type BookingReceipt,
   type RazorpayOrderInfo,
 } from "@/components/RazorpayDummyModal";
+import { CanvasSeatGrid } from "@/components/CanvasSeatGrid";
 
 interface ShowInfo {
   id: string;
@@ -231,16 +232,6 @@ export default function ConcertBookingPage() {
     const id = window.setInterval(updateTimer, 1000);
     return () => window.clearInterval(id);
   }, [activeHold, selectedSection, fetchSectionSeats, fetchShowSummary, showToast]);
-
-  const seatsByRow = useMemo(() => {
-    const map = new Map<string, SeatItem[]>();
-    for (const s of seats) {
-      const list = map.get(s.rowLabel) || [];
-      list.push(s);
-      map.set(s.rowLabel, list);
-    }
-    return [...map.entries()];
-  }, [seats]);
 
   const selectedSeatObjects = useMemo(
     () => seats.filter((s) => selectedSeatIds.includes(s.id)),
@@ -544,57 +535,13 @@ export default function ConcertBookingPage() {
                   Loading seats...
                 </div>
               ) : (
-                <div className="overflow-x-auto max-h-[420px] overflow-y-auto py-2">
-                  <div className="inline-block min-w-full space-y-1.5">
-                    {seatsByRow.map(([rowLabel, rowSeats]) => (
-                      <div key={rowLabel} className="flex items-center gap-2">
-                        <span className="w-7 text-[11px] font-bold text-gray-400 shrink-0 text-right">
-                          {rowLabel}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {rowSeats.map((seat) => {
-                            const isSelected = selectedSeatIds.includes(seat.id);
-                            const isMineHeld = activeHold?.seats.some(
-                              (hs) => hs.id === seat.id
-                            );
-
-                            let boxClass =
-                              "border border-emerald-500 text-emerald-700 bg-white hover:bg-emerald-50 cursor-pointer";
-                            if (isSelected || isMineHeld) {
-                              boxClass =
-                                "border border-emerald-600 bg-emerald-600 text-white font-bold cursor-pointer";
-                            } else if (
-                              seat.status === "HELD" ||
-                              seat.status === "CONFIRMING"
-                            ) {
-                              boxClass =
-                                "border border-amber-400 bg-amber-300/80 text-amber-900 cursor-not-allowed";
-                            } else if (seat.status === "SOLD") {
-                              boxClass =
-                                "border border-gray-200 bg-gray-200 text-gray-400 cursor-not-allowed";
-                            }
-
-                            return (
-                              <button
-                                key={seat.id}
-                                type="button"
-                                disabled={
-                                  seat.status !== "AVAILABLE" ||
-                                  Boolean(activeHold)
-                                }
-                                onClick={() => toggleSeat(seat)}
-                                title={`${seat.sectionCode} ${seat.rowLabel}${seat.seatNumber} • ₹${seat.priceInr}`}
-                                className={`w-6 h-6 text-[10px] rounded-[4px] flex items-center justify-center transition-colors shrink-0 ${boxClass}`}
-                              >
-                                {seat.seatNumber}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <CanvasSeatGrid
+                  seats={seats}
+                  selectedSeatIds={selectedSeatIds}
+                  heldByMeIds={activeHold?.seats.map((s) => s.id) || []}
+                  disabled={Boolean(activeHold)}
+                  onToggleSeat={toggleSeat}
+                />
               )}
 
               {lastReceipt && (
